@@ -1,0 +1,486 @@
+// ─── Alumni Portal · Prisma Schema ────────────────────────────────────────────
+// Database: PostgreSQL (Neon/Supabase)
+// ORM: Prisma
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Enums ────────────────────────────────────────────────────────────────────
+
+enum Role {
+  ADMIN
+  STUDENT
+  ALUMNI
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum ConnectionStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+}
+
+enum ComplaintCategory {
+  TECHNICAL
+  ACADEMIC
+  HARASSMENT
+  ADMINISTRATIVE
+  OTHER
+}
+
+enum ComplaintPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum ComplaintStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+}
+
+enum NotificationType {
+  CONNECTION_REQUEST
+  CONNECTION_ACCEPTED
+  JOB_POSTED
+  EVENT_CREATED
+  ANNOUNCEMENT
+  MESSAGE
+  COMPLAINT_UPDATE
+  ACCOUNT_CHANGE
+  APPROVAL
+}
+
+// ─── Models ───────────────────────────────────────────────────────────────────
+
+model User {
+  id                String         @id @default(cuid())
+  email             String         @unique
+  password          String
+  role              Role
+  approvalStatus    ApprovalStatus @default(PENDING)
+  isEmailVerified   Boolean        @default(false)
+  otpCode           String?
+  otpExpiry         DateTime?
+  lastOtpSentAt     DateTime?
+  isActive          Boolean        @default(true)
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  // Relations
+  profile           Profile?
+  studentProfile    StudentProfile?
+  alumniProfile     AlumniProfile?
+
+  // Connections (student perspective)
+  sentConnections     Connection[]   @relation("ConnectionSender")
+  receivedConnections Connection[]   @relation("ConnectionReceiver")
+
+  // Messages
+  sentMessages      Message[]      @relation("MessageSender")
+  receivedMessages  Message[]      @relation("MessageReceiver")
+
+  // Chat rooms
+  chatRooms         ChatRoomMember[]
+
+  // Jobs
+  postedJobs        Job[]          @relation("JobPoster")
+  jobApplications   JobApplication[]
+
+  // Events
+  createdEvents     Event[]        @relation("EventCreator")
+  eventAttendees    EventAttendee[]
+
+  // Complaints
+  complaints        Complaint[]
+  complaintReplies  ComplaintReply[]
+
+  // Notifications
+  notifications     Notification[]
+
+  // Posts
+  posts             Post[]
+  postLikes         PostLike[]
+  postComments      PostComment[]
+
+  // Courses
+  enrolledCourses   CourseEnrollment[]
+
+  @@map("users")
+}
+
+model Profile {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  firstName   String
+  lastName    String
+  avatar      String?
+  bio         String?
+  phone       String?
+  location    String?
+  website     String?
+  linkedin    String?
+  github      String?
+  twitter     String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("profiles")
+}
+
+model StudentProfile {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  enrollmentNo    String?  @unique
+  department      String?
+  semester        Int?
+  year            Int?
+  cgpa            Float?
+  skills          String[]
+  interests       String[]
+  internships     String[]
+  achievements    String[]
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("student_profiles")
+}
+
+model AlumniProfile {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  graduationYear  Int?
+  degree          String?
+  department      String?
+  company         String?
+  designation     String?
+  industry        String?
+  experience      Int?     // years
+  skills          String[]
+  achievements    String[]
+  isVerified      Boolean  @default(false)
+  verifiedAt      DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("alumni_profiles")
+}
+
+model Connection {
+  id          String           @id @default(cuid())
+  senderId    String
+  receiverId  String
+  status      ConnectionStatus @default(PENDING)
+  message     String?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  sender      User             @relation("ConnectionSender", fields: [senderId], references: [id])
+  receiver    User             @relation("ConnectionReceiver", fields: [receiverId], references: [id])
+  chatRoom    ChatRoom?
+
+  @@unique([senderId, receiverId])
+  @@map("connections")
+}
+
+model ChatRoom {
+  id            String           @id @default(cuid())
+  connectionId  String           @unique
+  createdAt     DateTime         @default(now())
+
+  connection    Connection       @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  members       ChatRoomMember[]
+  messages      Message[]
+
+  @@map("chat_rooms")
+}
+
+model ChatRoomMember {
+  id          String   @id @default(cuid())
+  chatRoomId  String
+  userId      String
+  joinedAt    DateTime @default(now())
+  lastRead    DateTime @default(now())
+
+  chatRoom    ChatRoom @relation(fields: [chatRoomId], references: [id], onDelete: Cascade)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([chatRoomId, userId])
+  @@map("chat_room_members")
+}
+
+model Message {
+  id          String   @id @default(cuid())
+  chatRoomId  String
+  senderId    String
+  receiverId  String
+  content     String
+  isRead      Boolean  @default(false)
+  attachment  String?
+  createdAt   DateTime @default(now())
+
+  chatRoom    ChatRoom @relation(fields: [chatRoomId], references: [id], onDelete: Cascade)
+  sender      User     @relation("MessageSender", fields: [senderId], references: [id])
+  receiver    User     @relation("MessageReceiver", fields: [receiverId], references: [id])
+
+  @@map("messages")
+}
+
+model Job {
+  id            String   @id @default(cuid())
+  posterId      String
+  title         String
+  company       String
+  location      String?
+  type          String   // full-time, part-time, internship, remote
+  description   String
+  requirements  String[]
+  skills        String[]
+  salary        String?
+  deadline      DateTime?
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  poster        User               @relation("JobPoster", fields: [posterId], references: [id])
+  applications  JobApplication[]
+
+  @@map("jobs")
+}
+
+model JobApplication {
+  id          String   @id @default(cuid())
+  jobId       String
+  applicantId String
+  coverLetter String?
+  resume      String?
+  status      String   @default("pending") // pending, shortlisted, rejected, hired
+  createdAt   DateTime @default(now())
+
+  job         Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  applicant   User     @relation(fields: [applicantId], references: [id])
+
+  @@unique([jobId, applicantId])
+  @@map("job_applications")
+}
+
+model Event {
+  id          String   @id @default(cuid())
+  creatorId   String
+  title       String
+  description String
+  type        String   // seminar, workshop, reunion, webinar, other
+  venue       String?
+  isOnline    Boolean  @default(false)
+  meetLink    String?
+  startDate   DateTime
+  endDate     DateTime?
+  banner      String?
+  isPublished Boolean  @default(false)
+  maxAttendees Int?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  creator     User             @relation("EventCreator", fields: [creatorId], references: [id])
+  attendees   EventAttendee[]
+
+  @@map("events")
+}
+
+model EventAttendee {
+  id        String   @id @default(cuid())
+  eventId   String
+  userId    String
+  joinedAt  DateTime @default(now())
+
+  event     Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id])
+
+  @@unique([eventId, userId])
+  @@map("event_attendees")
+}
+
+model Complaint {
+  id              String            @id @default(cuid())
+  userId          String
+  subject         String
+  description     String
+  category        ComplaintCategory
+  priority        ComplaintPriority @default(MEDIUM)
+  status          ComplaintStatus   @default(OPEN)
+  aiAnalysis      String?           // AI-generated analysis
+  attachments     String[]
+  resolvedAt      DateTime?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  user            User              @relation(fields: [userId], references: [id])
+  replies         ComplaintReply[]
+
+  @@map("complaints")
+}
+
+model ComplaintReply {
+  id          String    @id @default(cuid())
+  complaintId String
+  userId      String
+  message     String
+  isInternal  Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+
+  complaint   Complaint @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id])
+
+  @@map("complaint_replies")
+}
+
+model Post {
+  id          String        @id @default(cuid())
+  userId      String
+  title       String?
+  content     String
+  images      String[]
+  tags        String[]
+  isPublished Boolean       @default(true)
+  viewCount   Int           @default(0)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  user        User          @relation(fields: [userId], references: [id])
+  likes       PostLike[]
+  comments    PostComment[]
+
+  @@map("posts")
+}
+
+model PostLike {
+  id        String   @id @default(cuid())
+  postId    String
+  userId    String
+  createdAt DateTime @default(now())
+
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id])
+
+  @@unique([postId, userId])
+  @@map("post_likes")
+}
+
+model PostComment {
+  id        String   @id @default(cuid())
+  postId    String
+  userId    String
+  content   String
+  createdAt DateTime @default(now())
+
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id])
+
+  @@map("post_comments")
+}
+
+model Course {
+  id          String             @id @default(cuid())
+  title       String
+  description String
+  instructor  String?
+  thumbnail   String?
+  duration    String?
+  level       String?            // beginner, intermediate, advanced
+  tags        String[]
+  content     String?            // JSON or markdown
+  isPublished Boolean            @default(false)
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  enrollments CourseEnrollment[]
+
+  @@map("courses")
+}
+
+model CourseEnrollment {
+  id          String   @id @default(cuid())
+  courseId    String
+  userId      String
+  progress    Int      @default(0) // percentage
+  completedAt DateTime?
+  enrolledAt  DateTime @default(now())
+
+  course      Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  user        User     @relation(fields: [userId], references: [id])
+
+  @@unique([courseId, userId])
+  @@map("course_enrollments")
+}
+
+model Gallery {
+  id          String   @id @default(cuid())
+  title       String
+  description String?
+  mediaUrl    String
+  mediaType   String   // image, video
+  tags        String[]
+  uploadedBy  String
+  isPublished Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  @@map("gallery")
+}
+
+model Announcement {
+  id          String   @id @default(cuid())
+  title       String
+  content     String
+  targetRole  Role?    // null means all
+  isPublished Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("announcements")
+}
+
+model Notification {
+  id          String           @id @default(cuid())
+  userId      String
+  type        NotificationType
+  title       String
+  message     String
+  data        Json?
+  isRead      Boolean          @default(false)
+  createdAt   DateTime         @default(now())
+
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notifications")
+}
+
+model OtpSession {
+  id          String   @id @default(cuid())
+  email       String   @unique
+  otp         String
+  expiresAt   DateTime
+  attempts    Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  @@map("otp_sessions")
+}
